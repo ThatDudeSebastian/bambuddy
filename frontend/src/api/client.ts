@@ -4054,6 +4054,77 @@ export interface PreviewSpoolLabelRequest {
   fields: SpoolLabelField[];
 }
 
+export type MaterialRatingLevel = 'poor' | 'low' | 'fair' | 'moderate' | 'good' | 'very_good' | 'excellent';
+export type MaterialMoistureLevel = 'low' | 'low_medium' | 'medium' | 'high' | 'very_high';
+export type MaterialEnclosureLevel = 'open' | 'optional' | 'recommended' | 'required';
+export type MaterialFumesLevel = 'minimal' | 'moderate' | 'high';
+
+export interface MaterialProperties {
+  tensile_strength_mpa?: number | null;
+  elongation_at_break_pct?: number | null;
+  flexural_strength_mpa?: number | null;
+  flexural_modulus_mpa?: number | null;
+  impact_charpy_kj_m2?: number | null;
+  impact_notched_kj_m2?: number | null;
+  z_strength_ratio?: number | null;
+  layer_adhesion?: MaterialRatingLevel | null;
+  snap_fit_rating?: MaterialRatingLevel | null;
+  density_g_cm3?: number | null;
+  glass_transition_c?: number | null;
+  hdt_045_mpa_c?: number | null;
+  vicat_softening_c?: number | null;
+  max_continuous_temp_c?: number | null;
+  creep_onset_c?: number | null;
+  shrinkage_pct_min?: number | null;
+  shrinkage_pct_max?: number | null;
+  uv_resistance?: MaterialRatingLevel | null;
+  chemical_resistance?: string | null;
+  moisture_sensitivity?: MaterialMoistureLevel | null;
+  drying_temp_c?: number | null;
+  drying_hours?: number | null;
+  drying_mandatory?: boolean | null;
+  bed_temp_min_c?: number | null;
+  bed_temp_max_c?: number | null;
+  enclosure_required?: MaterialEnclosureLevel | null;
+  aux_fan_recommendation?: string | null;
+  max_overhang_deg?: number | null;
+  xy_hole_comp_mm?: number | null;
+  brim_recommendation?: string | null;
+  fumes_level?: MaterialFumesLevel | null;
+  max_volumetric_flow_mm3_s?: number | null;
+  ams_compatible?: boolean | null;
+  abrasive?: boolean | null;
+  min_nozzle_mm?: number | null;
+  ul94_rating?: string | null;
+  support_interfaces?: string[] | null;
+  post_processing?: string | null;
+  best_for?: string | null;
+  avoid?: string | null;
+  source?: string | null;
+}
+
+export interface MaterialPropertyCatalogEntry {
+  key: string;
+  material: string;
+  subtype: string | null;
+  brand: string | null;
+  label: string;
+  properties: MaterialProperties;
+}
+
+export interface MaterialPropertyCatalogResponse {
+  entries: MaterialPropertyCatalogEntry[];
+}
+
+export interface ResolvedMaterialPropertiesResponse {
+  matched_key: string | null;
+  matched_label: string | null;
+  defaults: MaterialProperties;
+  overrides: MaterialProperties | null;
+  resolved: MaterialProperties;
+  overridden_fields: string[];
+}
+
 export interface InventorySpool {
   id: number;
   material: string;
@@ -4088,6 +4159,7 @@ export interface InventorySpool {
   nozzle_temp_min: number | null;
   nozzle_temp_max: number | null;
   note: string | null;
+  material_properties?: MaterialProperties | null;
   added_full: boolean | null;
   last_used: string | null;
   // Spoolman mode: when the spool was first printed with (#3407).
@@ -7305,6 +7377,14 @@ export const api = {
     }),
 
   // Inventory
+  getMaterialPropertyCatalog: () =>
+    request<MaterialPropertyCatalogResponse>('/inventory/material-properties/catalog'),
+  resolveMaterialProperties: (material: string, subtype?: string | null, brand?: string | null) => {
+    const params = new URLSearchParams({ material });
+    if (subtype) params.set('subtype', subtype);
+    if (brand) params.set('brand', brand);
+    return request<ResolvedMaterialPropertiesResponse>(`/inventory/material-properties/resolve?${params.toString()}`);
+  },
   getSpools: (includeArchived = false) =>
     request<InventorySpool[]>(`/inventory/spools?include_archived=${includeArchived}`),
   getSpool: (id: number) => request<InventorySpool>(`/inventory/spools/${id}`),

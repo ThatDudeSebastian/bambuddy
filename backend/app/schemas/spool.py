@@ -2,6 +2,10 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator
 
+from backend.app.schemas.material_properties import (
+    MaterialProperties,
+    parse_material_properties_json,
+)
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.schemas.supplier import SpoolSupplierResponse
 
@@ -137,6 +141,14 @@ class SpoolBase(BaseModel):
     nozzle_temp_min: int | None = None
     nozzle_temp_max: int | None = None
     note: str | None = None
+    material_properties: MaterialProperties | None = None
+
+    @field_validator("material_properties", mode="before")
+    @classmethod
+    def _validate_material_properties(cls, v):
+        parsed = parse_material_properties_json(v)
+        return MaterialProperties.model_validate(parsed) if parsed else None
+
     tag_uid: str | None = None
     tray_uuid: str | None = None
     data_origin: str | None = None
@@ -207,6 +219,14 @@ class SpoolUpdate(IgnoresNullForRequiredColumns):
     nozzle_temp_min: int | None = None
     nozzle_temp_max: int | None = None
     note: str | None = None
+    material_properties: MaterialProperties | None = None
+
+    @field_validator("material_properties", mode="before")
+    @classmethod
+    def _validate_update_material_properties(cls, v):
+        parsed = parse_material_properties_json(v)
+        return MaterialProperties.model_validate(parsed) if parsed else None
+
     tag_uid: str | None = None
     tray_uuid: str | None = None
     data_origin: str | None = None

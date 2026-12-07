@@ -6017,6 +6017,10 @@ async def _run_migrations(conn):
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_dried_temp INTEGER")
     await _safe_execute(conn, f"ALTER TABLE spool ADD COLUMN last_dried_hours {float_type}")
 
+    # Migration: per-spool TDS engineering property overrides (JSON text).
+    # Nullable TEXT, no default -- identical DDL on SQLite and Postgres.
+    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN material_properties TEXT")
+
     # Migration: which plate's run the attached timelapse came from, so starting
     # another plate of a shared Send All archive keeps it (#3275). Nullable, no
     # default -- identical DDL on SQLite and Postgres.

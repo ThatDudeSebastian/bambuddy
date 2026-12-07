@@ -7,7 +7,7 @@ import {
   Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   TrendingDown, Layers, Printer, AlertTriangle, X, Clock, LayoutGrid, TableProperties, Columns,
   ArrowUp, ArrowDown, ArrowUpDown, Group, ChevronDown, Check, RefreshCw, TrendingUp, Lock, Copy, Eraser, MapPin,
-  Upload, Download, Store, QrCode,
+  Upload, Download, Store, QrCode, FlaskConical,
 } from 'lucide-react';
 import { ForecastPanel } from '../components/ForecastPanel';
 import { api, spoolbuddyApi, ApiError } from '../api/client';
@@ -16,7 +16,8 @@ import { Button } from '../components/Button';
 import { FilamentSwatch } from '../components/FilamentSwatch';
 import { describeHASensorReading, iconForHASensor } from '../utils/haSensorDisplay';
 import { buildFilamentBackground } from '../components/filamentSwatchHelpers';
-import {SpoolFormModal, type SpoolFormMode} from '../components/SpoolFormModal';
+import {SpoolFormModal, type SpoolFormMode, type SpoolFormTab} from '../components/SpoolFormModal';
+import { MaterialPropertiesTab } from '../components/MaterialPropertiesTab';
 import { QrAssignTargetModal } from '../components/QrAssignTargetModal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfigModal';
@@ -49,7 +50,7 @@ import { useUiSettings } from '../hooks/useUiSettings';
 
 type ArchiveFilter = 'active' | 'archived';
 type UsageFilter = 'all' | 'used' | 'new' | 'lowstock';
-type ViewMode = 'table' | 'cards' | 'forecast';
+type ViewMode = 'table' | 'cards' | 'forecast' | 'properties';
 type SortDirection = 'asc' | 'desc';
 type SortState = { column: string; direction: SortDirection } | null;
 
@@ -662,7 +663,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
   const { hasPermission, loading: authLoading } = useAuth();
   const canViewForecast = !authLoading && hasPermission('inventory:forecast_read');
   const [searchParams, setSearchParams] = useSearchParams();
-  const [formModal, setFormModal] = useState<{ spool?: InventorySpool | null; mode: SpoolFormMode } | null>(null);
+  const [formModal, setFormModal] = useState<{ spool?: InventorySpool | null; mode: SpoolFormMode; initialTab?: SpoolFormTab } | null>(null);
   const deepLinkHandled = useRef(false);
   // Scan-to-location (#1574): pick a target (AMS slot or storage), then scan a
   // spool's QR with the in-page camera — handled entirely inside the modal.
@@ -759,6 +760,13 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
     queryFn: () =>
       spoolmanMode ? api.getSpoolmanInventorySpools(true) : api.getSpools(true),
     refetchInterval: 30000,
+  });
+
+  const { data: materialCatalogData } = useQuery({
+    queryKey: ['material-property-catalog'],
+    queryFn: () => api.getMaterialPropertyCatalog(),
+    enabled: viewMode === 'properties',
+    staleTime: Infinity,
   });
 
   // CSV export (#1576) — downloads the active inventory as a CSV file.
@@ -1833,7 +1841,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
 
       {/* Toolbar: Search + View toggle */}
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-        <div className={`relative flex-1 max-w-md ${viewMode === 'forecast' ? 'invisible pointer-events-none' : ''}`}>
+        <div className={`relative flex-1 max-w-md ${viewMode === 'forecast' || viewMode === 'properties' ? 'invisible pointer-events-none' : ''}`}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray/50" />
           <input
             type="text"
@@ -1864,8 +1872,8 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
               <span className="hidden sm:inline">{t('inventory.columns')}</span>
             </button>
           )}
-          {/* Group similar toggle — hidden in forecast mode */}
-          {viewMode !== 'forecast' && (
+          {/* Group similar toggle — hidden in forecast/properties mode */}
+          {viewMode !== 'forecast' && viewMode !== 'properties' && (
             <button
               onClick={toggleGroupSimilar}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border rounded-lg transition-colors ${
@@ -1916,12 +1924,23 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
               {canViewForecast ? <TrendingUp className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
               <span className="hidden sm:inline">{t('forecast.title')}</span>
             </button>
+            <button
+              onClick={() => setViewMode('properties')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
+                viewMode === 'properties'
+                  ? 'bg-bambu-green text-white'
+                  : 'text-bambu-gray hover:bg-bambu-dark-tertiary'
+              }`}
+            >
+              <FlaskConical className="w-4 h-4" />
+              <span className="hidden sm:inline">{t('inventory.materialProperties.tab')}</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Filter chips row — hidden in forecast mode */}
-      <div className={`flex flex-wrap items-center gap-2 ${viewMode === 'forecast' ? 'hidden' : ''}`}>
+      {/* Filter chips row — hidden in forecast/properties mode */}
+      <div className={`flex flex-wrap items-center gap-2 ${viewMode === 'forecast' || viewMode === 'properties' ? 'hidden' : ''}`}>
         {/* Active / Archived chips */}
         <div className="flex items-center rounded-lg border border-bambu-dark-tertiary overflow-hidden">
           <button
@@ -2185,8 +2204,8 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
           </>
         )}
 
-        {/* Results count — hidden in forecast mode */}
-        {viewMode !== 'forecast' && (
+        {/* Results count — hidden in forecast/properties mode */}
+        {viewMode !== 'forecast' && viewMode !== 'properties' && (
           <span className="ml-auto text-xs text-bambu-gray">
             {sortedSpools.length} {sortedSpools.length !== 1 ? t('inventory.spools') : t('inventory.spool')}
             {groupSimilar && totalDisplayItems < sortedSpools.length && ` (${totalDisplayItems} ${t('inventory.groupedRows')})`}
@@ -2197,7 +2216,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
       {/* Bulk action toolbar (#1795). Appears as soon as at least one
           spool is selected; sticky so it stays visible while the user
           scrolls a long list. */}
-      {selectedIds.size > 0 && viewMode !== 'forecast' && (
+      {selectedIds.size > 0 && viewMode !== 'forecast' && viewMode !== 'properties' && (
         <div className="sticky top-2 z-10 mb-4 flex items-center gap-2 px-3 py-2 bg-bambu-green/10 border border-bambu-green/30 rounded-lg backdrop-blur-sm">
           <span className="text-sm text-bambu-green font-medium">
             {t('inventory.bulk.selectionCount', { count: selectedIds.size })}
@@ -2250,6 +2269,17 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
       ) : viewMode === 'forecast' ? (
         /* Forecast view */
         <ForecastPanel spools={spools || []} spoolmanMode={spoolmanMode} />
+      ) : viewMode === 'properties' ? (
+        /* Material Properties & Plots view */
+        <MaterialPropertiesTab
+          spools={spools || []}
+          catalog={materialCatalogData?.entries ?? []}
+          assignmentMap={assignmentMap}
+          currencySymbol={currencySymbol}
+          onEditSpoolProperties={(spool) =>
+            setFormModal({ spool, mode: 'edit', initialTab: 'properties' })
+          }
+        />
       ) : viewMode === 'cards' ? (
         /* Cards view */
         pagedItems.length > 0 ? (
@@ -2604,6 +2634,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
           onClose={() => setFormModal(null)}
           spool={formModal.spool}
           mode={formModal.mode}
+          initialTab={formModal.initialTab}
           currencySymbol={currencySymbol}
           spoolmanMode={spoolmanMode}
           spoolsQueryKey={spoolsQueryKey}

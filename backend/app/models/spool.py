@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -47,6 +47,9 @@ class Spool(Base):
     nozzle_temp_min: Mapped[int | None] = mapped_column()  # Override min temp
     nozzle_temp_max: Mapped[int | None] = mapped_column()  # Override max temp
     note: Mapped[str | None] = mapped_column(String(500))
+    # Sparse JSON overrides for TDS engineering properties (strength, HDT,
+    # drying, UV, shrinkage, etc.). NULL inherits 100% from built-in defaults.
+    material_properties: Mapped[str | None] = mapped_column(Text)
     added_full: Mapped[bool | None] = mapped_column()  # Whether spool was added as full (unused)
 
     # User-defined category (e.g. "Production", "Prototype", "Client A") for

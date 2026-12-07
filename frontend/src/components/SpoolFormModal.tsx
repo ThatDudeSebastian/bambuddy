@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { X, Loader2, Save, Beaker, Palette, Zap, Tag, Link2, Unlink } from 'lucide-react';
+import { X, Loader2, Save, Beaker, Palette, Zap, Tag, Link2, Unlink, FlaskConical } from 'lucide-react';
 import { api, ApiError } from '../api/client';
-import type { InventorySpool, SlicerSetting, SpoolCatalogEntry, LocalPreset, BuiltinFilament, SpoolmanBulkCreateResult, SpoolFilamentPresetInput, SpoolKProfileInput, SpoolmanFilamentEntry, ResolvedProfileDefault } from '../api/client';
+import type { InventorySpool, MaterialProperties, SlicerSetting, SpoolCatalogEntry, LocalPreset, BuiltinFilament, SpoolmanBulkCreateResult, SpoolFilamentPresetInput, SpoolKProfileInput, SpoolmanFilamentEntry, ResolvedProfileDefault } from '../api/client';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import type {
@@ -23,7 +23,9 @@ import { AdditionalSection } from './spool-form/AdditionalSection';
 import { SupplierSection, type SupplierLinkDraft } from './spool-form/SupplierSection';
 import { SpoolmanFilamentPicker } from './spool-form/SpoolmanFilamentPicker';
 import { PrinterProfilesSection } from './spool-form/PrinterProfilesSection';
+import { MaterialPropertiesSection } from './spool-form/MaterialPropertiesSection';
 import { ProfileDefaultOption, type ProfileDefaultScope } from './spool-form/ProfileDefaultOption';
+import { cleanMaterialPropertyOverrides } from '../utils/materialProperties';
 import { normaliseFlow } from '../utils/nozzleFlow';
 import { parseUTCDate, toDateTimeLocalValue } from '../utils/date';
 import { SpoolUsageHistory } from './SpoolUsageHistory';
@@ -34,17 +36,19 @@ import {
 } from '../utils/inventoryQueries';
 import { useUiSettings } from '../hooks/useUiSettings';
 
-type TabId = 'filament' | 'appearance' | 'printers';
+type TabId = 'filament' | 'appearance' | 'properties' | 'printers';
 
 const CLEAR_TAG_PAYLOAD = { tag_uid: null, tray_uuid: null, tag_type: null, data_origin: null };
 
 export type { SpoolFormMode };
+export type SpoolFormTab = TabId;
 
 interface SpoolFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   spool?: InventorySpool | null;
   mode: SpoolFormMode;
+  initialTab?: TabId;
   printersWithCalibrations?: PrinterWithCalibrations[];
   currencySymbol: string;
   onSpoolsCreated?: (spools: InventorySpool[]) => void;
@@ -59,6 +63,7 @@ export function SpoolFormModal({
   onClose,
   spool,
   mode,
+  initialTab = 'filament',
   printersWithCalibrations = [],
   currencySymbol,
   onSpoolsCreated,
@@ -98,7 +103,18 @@ export function SpoolFormModal({
   // sends them, see saveSupplierLinks.
   const [supplierLinks, setSupplierLinks] = useState<SupplierLinkDraft[]>([]);
   const [supplierLinksTouched, setSupplierLinksTouched] = useState(false);
+  const [materialProperties, setMaterialProperties] = useState<MaterialProperties>({});
+  const [materialPropertiesTouched, setMaterialPropertiesTouched] = useState(false);
   const [quickAdd, setQuickAdd] = useState(false);
+
+  const { data: materialCatalogData } = useQuery({
+    queryKey: ['material-property-catalog'],
+    queryFn: () => api.getMaterialPropertyCatalog(),
+    enabled: isOpen,
+    staleTime: Infinity,
+  });
+  const materialCatalog = materialCatalogData?.entries ?? [];
+  const materialPropertyOverrideCount = Object.keys(cleanMaterialPropertyOverrides(materialProperties)).length;
   const [quantity, setQuantity] = useState(1);
   const [showAssignModal, setShowAssignModal] = useState(false);
 
@@ -502,11 +518,13 @@ export function SpoolFormModal({
             is_purchase_source: isCopying ? false : link.is_purchase_source,
           }))
         );
+        setMaterialProperties(cleanMaterialPropertyOverrides(spool.material_properties));
       } else {
         setFormData(defaultFormData);
         setPresetInputValue('');
         setSelectedProfiles(new Map());
         setSupplierLinks([]);
+        setMaterialProperties({});
       }
       // Reset on every open, not just the create path (#1905). The modal keeps
       // its state while closed, and the Quick Add toggle only renders in create
@@ -516,7 +534,7 @@ export function SpoolFormModal({
       setQuickAdd(false);
       setQuantity(1);
       setErrors({});
-      setActiveTab('filament');
+      setActiveTab(initialTab);
       setSelectedGroupId('');
       // Cleared on every open, both branches: the modal keeps its state while
       // closed, so editing spool B after spool A would otherwise show (and
@@ -530,6 +548,7 @@ export function SpoolFormModal({
       setCoreWeightTouched(isCopying && spool?.core_weight_is_inherited === false);
       setLocationIdTouched(false);
       setSupplierLinksTouched(false);
+      setMaterialPropertiesTouched(false);
       setPrinterProfilesTouched(false);
       setPrefilledFromDefault(false);
       kFromDefault.current = new Map();
@@ -540,7 +559,7 @@ export function SpoolFormModal({
       setSaveAsDefault(false);
       setDefaultScope('all');
     }
-  }, [isOpen, spool, mode, isCopying]);
+  }, [isOpen, spool, mode, isCopying, initialTab]);
 
   // Load this spool's per-printer-model preset overrides. Fetched rather than
   // read off the spool: they are deliberately not embedded in the spool
@@ -1172,6 +1191,17 @@ export function SpoolFormModal({
       data.last_dried_at = formData.last_dried_at ? new Date(formData.last_dried_at).toISOString() : null;
     }
 
+    if (!spoolmanMode) {
+      const cleanedProps = cleanMaterialPropertyOverrides(materialProperties);
+      if (!isEditing) {
+        if (Object.keys(cleanedProps).length > 0) {
+          data.material_properties = cleanedProps;
+        }
+      } else if (materialPropertiesTouched) {
+        data.material_properties = Object.keys(cleanedProps).length > 0 ? cleanedProps : null;
+      }
+    }
+
     if (isEditing) {
       updateMutation.mutate(data);
     } else if (quantity > 1) {
@@ -1267,6 +1297,24 @@ export function SpoolFormModal({
             >
               <Palette className="w-4 h-4" />
               {t('inventory.colorAndCostTab')}
+            </button>
+          )}
+          {!quickAdd && (
+            <button
+              onClick={() => setActiveTab('properties')}
+              className={`flex-1 px-4 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+                activeTab === 'properties'
+                  ? 'text-bambu-green border-b-2 border-bambu-green'
+                  : 'text-bambu-gray hover:text-white'
+              }`}
+            >
+              <FlaskConical className="w-4 h-4" />
+              {t('inventory.materialProperties.tab')}
+              {materialPropertyOverrideCount > 0 && (
+                <span className="text-xs px-1.5 py-0.5 rounded-full bg-bambu-green/20 text-bambu-green">
+                  {materialPropertyOverrideCount}
+                </span>
+              )}
             </button>
           )}
           {!quickAdd && (
@@ -1409,6 +1457,19 @@ export function SpoolFormModal({
                 </div>
               )}
             </div>
+          ) : activeTab === 'properties' ? (
+            <MaterialPropertiesSection
+              material={formData.material}
+              subtype={formData.subtype}
+              brand={formData.brand}
+              catalog={materialCatalog}
+              overrides={materialProperties}
+              onChange={(next) => {
+                setMaterialProperties(next);
+                setMaterialPropertiesTouched(true);
+              }}
+              disabled={spoolmanMode}
+            />
           ) : (
             <PrinterProfilesSection
               formData={formData}

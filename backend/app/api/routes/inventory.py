@@ -22,6 +22,7 @@ from backend.app.core.auth import (
     require_auth_if_enabled,
 )
 from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG, DEFAULT_SPOOL_CATALOG
+from backend.app.core.material_properties import MATERIAL_PROPERTY_CATALOG, resolve_material_properties
 from backend.app.core.database import get_db, is_sqlite
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import PrinterScope
@@ -46,6 +47,11 @@ from backend.app.schemas.filament_profile_default import (
     ResolvedProfileDefault,
 )
 from backend.app.schemas.location import LocationCreate, LocationResponse, LocationUpdate
+from backend.app.schemas.material_properties import (
+    MaterialPropertyCatalogResponse,
+    ResolvedMaterialPropertiesResponse,
+    serialize_material_properties,
+)
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.schemas.spool import (
     MaterialNumberStats,
@@ -1670,6 +1676,25 @@ def _lock_entered_weight(payload: dict, fields_set: set[str]) -> dict:
     return payload
 
 
+@router.get("/material-properties/catalog", response_model=MaterialPropertyCatalogResponse)
+async def get_material_property_catalog(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+):
+    """Return the built-in TDS material properties catalog."""
+    return MaterialPropertyCatalogResponse(entries=MATERIAL_PROPERTY_CATALOG)
+
+
+@router.get("/material-properties/resolve", response_model=ResolvedMaterialPropertiesResponse)
+async def resolve_material_properties_endpoint(
+    material: str = Query(..., min_length=1),
+    subtype: str | None = Query(default=None),
+    brand: str | None = Query(default=None),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+):
+    """Resolve the built-in TDS defaults for a (brand, material, subtype) combination."""
+    return resolve_material_properties(material=material, subtype=subtype, brand=brand)
+
+
 @router.post("/spools", response_model=SpoolResponse)
 async def create_spool(
     spool_data: SpoolCreate,
@@ -1681,6 +1706,8 @@ async def create_spool(
         payload = await prepare_internal_spool_payload(db, spool_data.model_dump(), set(spool_data.model_fields_set))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if "material_properties" in payload:
+        payload["material_properties"] = serialize_material_properties(payload["material_properties"])
     payload = _lock_entered_weight(payload, set(spool_data.model_fields_set))
     # A new spool of an already-numbered product inherits its material number (#2870).
     payload = await apply_material_number_inheritance(db, payload)
@@ -1712,6 +1739,8 @@ async def bulk_create_spools(
         payload = await prepare_internal_spool_payload(db, data.spool.model_dump(), fields_set)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if "material_properties" in payload:
+        payload["material_properties"] = serialize_material_properties(payload["material_properties"])
     payload = _lock_entered_weight(payload, fields_set)
     # A new spool of an already-numbered product inherits its material number (#2870).
     payload = await apply_material_number_inheritance(db, payload)
@@ -1755,6 +1784,8 @@ async def update_spool(
         update_data = await prepare_internal_spool_payload(db, update_data, set(spool_data.model_fields_set))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if "material_properties" in update_data:
+        update_data["material_properties"] = serialize_material_properties(update_data["material_properties"])
     # Auto-lock weight when user explicitly sets weight_used
     if "weight_used" in update_data and "weight_locked" not in update_data:
         update_data["weight_locked"] = True
